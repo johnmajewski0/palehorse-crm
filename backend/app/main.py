@@ -36,6 +36,9 @@ class User(Base):
     role = Column(String(20), nullable=False)
     password_hash = Column(String(255), nullable=False)
     account_status = Column(String(20), nullable=False, default="active", server_default="active")
+    first_name = Column(String(100), nullable=True)
+    last_name = Column(String(100), nullable=True)
+    phone = Column(String(50), nullable=True)
 
 class Lead(Base):
     __tablename__ = "leads"
@@ -1938,8 +1941,10 @@ class TrainerLifecycleEvent(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 class TrainerInviteIn(BaseModel):
-    name: str = Field(min_length=2, max_length=150)
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
     email: str = Field(min_length=3, max_length=255)
+    phone: str = Field(default='', max_length=50)
 
 class TrainerTokenIn(BaseModel):
     token: str = Field(min_length=30, max_length=256)
@@ -1947,12 +1952,13 @@ class TrainerTokenIn(BaseModel):
 class TrainerAcceptIn(BaseModel):
     token: str = Field(min_length=30, max_length=256)
     password: str = Field(min_length=12, max_length=256)
+    phone: str = Field(min_length=7, max_length=50)
 
 class TrainerStatusIn(BaseModel):
     status: Literal['active', 'deactivated']
 
 def _trainer_status(u):
-    return {'id':u.id,'name':u.name,'email':u.email,'status':u.account_status}
+    return {'id':u.id,'name':u.name,'first_name':u.first_name or '', 'last_name':u.last_name or '', 'email':u.email,'phone':u.phone or '', 'status':u.account_status}
 
 def _invite_digest(token):
     return _hashlib.sha256(token.encode()).hexdigest()
@@ -2006,7 +2012,15 @@ def trainer_management_invite(payload:TrainerInviteIn,user:User=Depends(current_
         raise HTTPException(422,'Enter a valid email')
     if db.scalar(select(User.id).where(User.email==email)):
         raise HTTPException(409,'An account with this email already exists')
-    trainer = User(name=payload.name.strip(),email=email,role='trainer',password_hash=passwords.hash(secrets.token_urlsafe(40)),account_status='invited')
+    first_name = payload.first_name.strip()
+    last_name = payload.last_name.strip()
+    phone = payload.phone.strip()
+    if not first_name or not last_name:
+        raise HTTPException(422, 'Enter first and last name')
+    if phone and (len(phone) < 7 or not all(ch.isdigit() or ch in '+-(). x' for ch in phone)):
+        raise HTTPException(422, 'Enter a valid contact phone number')
+    trainer = User(name=first_name+' '+last_name,first_name=first_name,last_name=last_name,phone=phone,
+                   email=email,role='trainer',password_hash=passwords.hash(secrets.token_urlsafe(40)),account_status='invited')
     db.add(trainer);db.flush()
     url = _issue_invitation(db,trainer,user)
     sent, detail = _send_trainer_invite_email(db,user,trainer,url)
@@ -2042,7 +2056,7 @@ def trainer_invitation_check(payload:TrainerTokenIn,db:Session=Depends(db_sessio
         raise HTTPException(410,'Invitation expired or already used')
     trainer=db.get(User,invitation.trainer_id)
     if not trainer or trainer.account_status != 'invited': raise HTTPException(410,'Invitation unavailable')
-    return {'name':trainer.name,'email':trainer.email}
+    return {'name':trainer.name,'first_name':trainer.first_name or '', 'last_name':trainer.last_name or '', 'email':trainer.email,'phone':trainer.phone or ''}
 
 @app.post('/api/trainer-invite/accept')
 def trainer_invitation_accept(payload:TrainerAcceptIn,db:Session=Depends(db_session)):
@@ -2053,8 +2067,12 @@ def trainer_invitation_accept(payload:TrainerAcceptIn,db:Session=Depends(db_sess
         raise HTTPException(410,'Invitation expired or already used')
     trainer=db.get(User,invitation.trainer_id)
     if not trainer or trainer.account_status!='invited':raise HTTPException(410,'Invitation unavailable')
+    phone = payload.phone.strip()
+    if len(phone) < 7 or not all(ch.isdigit() or ch in '+-(). x' for ch in phone):
+        raise HTTPException(422, 'Enter a valid contact phone number')
+    trainer.phone = phone
     trainer.password_hash=passwords.hash(payload.password)
-    trainer.account_status='active'
+    trainer.account_status='active' 
     invitation.used_at=now
     db.add(TrainerLifecycleEvent(trainer_id=trainer.id,actor_id=trainer.id,action='activated'))
     db.commit()
