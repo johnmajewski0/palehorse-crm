@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+﻿import React, {useEffect, useState} from 'react';
 import {ClipboardList, CheckCircle2, Plus, Phone, Mail, RefreshCw, House, Menu, LogOut, Monitor, UserPlus, RotateCcw, ChevronRight} from 'lucide-react';
 import OwnerOperations from './OwnerOperations';
 
@@ -23,8 +23,8 @@ export default function MobileOwner({me,logout,openFull,newProspect}:{me:Owner;l
  useEffect(()=>{let active=true;setLoading(true);api('/owner/tasks').then((data:Task[])=>{if(active){setTasks(data);setError('')}}).catch(e=>{if(active)setError(String(e))}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[refreshKey,view]);
  const today=dateKey(new Date());
  const open=tasks.filter(t=>t.status==='open').sort((a,b)=>(a.due_at||'9999').localeCompare(b.due_at||'9999'));
- const due=open.filter(t=>t.due_at&&dateKey(t.due_at)<=today);
- const overdue=due.filter(t=>t.due_at&&dateKey(t.due_at)<today);
+ const dueTasks=open.filter(t=>t.due_at&&dateKey(t.due_at)<=today);
+ const overdue=dueTasks.filter(t=>t.due_at&&dateKey(t.due_at)<today);
  const upcoming=open.filter(t=>!t.due_at||dateKey(t.due_at)>today);
  async function action(callback:()=>Promise<unknown>){setBusy(true);setError('');try{await callback();setRefreshKey(v=>v+1)}catch(e){setError(String(e))}finally{setBusy(false)}}
  function switchView(next:View){setView(next);window.scrollTo({top:0,behavior:'auto'})}
@@ -33,18 +33,18 @@ export default function MobileOwner({me,logout,openFull,newProspect}:{me:Owner;l
   setShowAdd(false);setTitle('');setDue('');setContactName('');setPhone('');setEmail('');
  })}
  const taskItem=(t:Task)=><article className="mo-task" key={t.id}>
-  <div className="mo-task-text"><strong>{t.title}</strong><small>{businessLabel(t.business)}{t.due_at?' · '+formatDue(t.due_at):' · No due date'}</small>
+  <div className="mo-task-text"><strong>{t.title}</strong><small>{businessLabel(t.business)}{t.due_at?' Â· '+formatDue(t.due_at):' Â· No due date'}</small>
   {t.contact_name&&<span>{t.contact_name}</span>}
   <div className="mo-contact">{t.contact_phone&&<a href={'tel:'+t.contact_phone}><Phone size={15}/> Call</a>}{t.contact_email&&<a href={'mailto:'+t.contact_email}><Mail size={15}/> Email</a>}</div></div>
   <button className="mo-complete" disabled={busy} aria-label={'Complete '+t.title} onClick={()=>action(()=>api('/owner/tasks/'+t.id+'/status','POST',{status:'done'}))}><CheckCircle2 size={21}/><span>Done</span></button>
  </article>;
  return <div className="mobile-owner">
-  <header className="mo-header"><img src="/palehorse-logo.png" alt="Pale Horse"/><div><small>PALE HORSE · PRIVATE OWNER</small><strong>{view==='today'?'Owner Today':view==='tasks'?'Owner Operations':'More'}</strong></div><button type="button" className="mo-refresh" aria-label="Refresh tasks" onClick={()=>setRefreshKey(v=>v+1)}><RefreshCw size={21}/></button></header>
+  <header className="mo-header"><img src="/palehorse-logo.png" alt="Pale Horse"/><div><small>PALE HORSE Â· PRIVATE OWNER</small><strong>{view==='today'?'Owner Today':view==='tasks'?'Owner Operations':'More'}</strong></div><button type="button" className="mo-refresh" aria-label="Refresh tasks" onClick={()=>setRefreshKey(v=>v+1)}><RefreshCw size={21}/></button></header>
   <main className="mo-main">
    {view==='today'&&<>
     <p className="mo-eyebrow">{new Intl.DateTimeFormat('en-US',{timeZone:TIME_ZONE,weekday:'long',month:'long',day:'numeric'}).format(new Date())}</p>
     <h1>Good day, {me.name.split(' ')[0]}.</h1><p className="mo-muted">Here's what needs your attention.</p>
-    <div className="mo-stats"><div><strong>{due.length}</strong><span>Due / overdue</span></div><div><strong>{open.length}</strong><span>Open tasks</span></div></div>
+    <div className="mo-stats"><div><strong>{dueTasks.length}</strong><span>Due / overdue</span></div><div><strong>{open.length}</strong><span>Open tasks</span></div></div>
     <div className="mo-actions"><button className="mo-primary" onClick={()=>setShowAdd(v=>!v)}><Plus size={18}/> New Task</button><button className="mo-secondary" onClick={newProspect}><UserPlus size={18}/> New Prospect</button></div>
     {showAdd&&<form className="mo-form" onSubmit={createTask}><h2>New Task</h2>
       <label>Business<select value={business} onChange={e=>setBusiness(e.target.value)}><option value="pale_horse">Pale Horse Barbell</option><option value="crucible_wellness">Crucible Wellness</option></select></label>
@@ -56,7 +56,7 @@ export default function MobileOwner({me,logout,openFull,newProspect}:{me:Owner;l
       <label>Due date (optional)<input type="datetime-local" value={due} onChange={e=>setDue(e.target.value)}/></label>
       <button className="mo-primary" disabled={busy||title.trim().length<2}>Save Task</button><button type="button" className="mo-secondary" onClick={()=>setShowAdd(false)}>Cancel</button>
     </form>}
-    <h2>Due Today & Overdue</h2>{loading?<p className="mo-muted">Loading tasks…</p>:due.length?due.map(taskItem):<p className="mo-empty">Nothing due. You're caught up!</p>}
+    <h2>Due Today & Overdue</h2>{loading?<p className="mo-muted">Loading tasksâ€¦</p>:dueTasks.length?dueTasks.map(taskItem):<p className="mo-empty">Nothing due. You're caught up!</p>}
     <button className="mo-link" onClick={()=>switchView('tasks')}>All Owner Operations <ChevronRight size={18}/></button>
     {upcoming.length>0&&<p className="mo-muted">{upcoming.length} other open task{upcoming.length===1?'':'s'} in your list</p>}
    </>}
@@ -67,3 +67,4 @@ export default function MobileOwner({me,logout,openFull,newProspect}:{me:Owner;l
   <nav className="mo-nav" aria-label="Owner mobile navigation"><button className={view==='today'?'active':''} onClick={()=>switchView('today')}><House size={20}/>Today</button><button className={view==='tasks'?'active':''} onClick={()=>switchView('tasks')}><ClipboardList size={20}/>Tasks</button><button onClick={newProspect}><UserPlus size={20}/>Prospect</button><button className={view==='more'?'active':''} onClick={()=>switchView('more')}><Menu size={20}/>More</button></nav>
  </div>;
 }
+
