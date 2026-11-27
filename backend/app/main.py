@@ -35,6 +35,7 @@ class User(Base):
     name = Column(String(150), nullable=False)
     role = Column(String(20), nullable=False)
     password_hash = Column(String(255), nullable=False)
+    account_status = Column(String(20), nullable=False, default="active", server_default="active")
 
 class Lead(Base):
     __tablename__ = "leads"
@@ -379,7 +380,7 @@ def current_user(request: Request, db: Session = Depends(db_session)):
         user = db.get(User, data["sub"])
     except (jwt.InvalidTokenError, KeyError):
         user = None
-    if user is None:
+    if user is None or (user.role == "trainer" and user.account_status != "active"):
         raise HTTPException(401, "Sign in required")
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         if request.cookies.get("phcrm_csrf") != request.headers.get("X-CSRF-Token") or not request.headers.get("X-CSRF-Token"):
@@ -402,7 +403,7 @@ def health(): return {"status":"ok"}
 @app.post("/api/auth/login")
 def login(payload: LoginIn, response: Response, db: Session = Depends(db_session)):
     user = db.scalar(select(User).where(User.email == payload.email.strip().lower()))
-    if not user or not passwords.verify(payload.password, user.password_hash):
+    if not user or (user.role == "trainer" and user.account_status != "active") or not passwords.verify(payload.password, user.password_hash):
         raise HTTPException(401, "Invalid credentials")
     token = jwt.encode({"sub": user.id, "exp": datetime.now(timezone.utc) + timedelta(hours=8)}, SECRET_KEY, algorithm="HS256")
     csrf = uuid4().hex
@@ -424,7 +425,7 @@ def me(user: User = Depends(current_user)):
 @app.get("/api/trainers")
 def trainers(user: User = Depends(current_user), db: Session = Depends(db_session)):
     owner_only(user)
-    return [{"id":u.id,"name":u.name,"email":u.email} for u in db.scalars(select(User).where(User.role == "trainer").order_by(User.name)).all()]
+    return [{"id":u.id,"name":u.name,"email":u.email} for u in db.scalars(select(User).where(User.role == "trainer", User.account_status == "active").order_by(User.name)).all()]
 
 @app.post("/api/trainers")
 def add_trainer(payload: TrainerCreate, user: User = Depends(current_user), db: Session = Depends(db_session)):
@@ -432,9 +433,7 @@ def add_trainer(payload: TrainerCreate, user: User = Depends(current_user), db: 
     email = payload.email.strip().lower()
     if db.scalar(select(User.id).where(User.email == email)):
         raise HTTPException(409, "Account exists")
-    u = User(email=email, name=payload.name.strip(), role="trainer", password_hash=passwords.hash(payload.password))
-    db.add(u); db.commit()
-    return {"id":u.id,"name":u.name,"email":u.email}
+    raise HTTPException(410, "Trainer creation moved to owner invitations")
 
 def canonical_interest(db: Session, raw: str) -> str:
     label = " ".join(raw.strip().split())
@@ -558,6 +557,8 @@ def require_trainer(db, tid):
     return trainer
 
 def available(db, tid, start, end):
+    trainer = db.get(User, tid)
+    if not trainer or trainer.role != 'trainer' or trainer.account_status != 'active': return False
     start, end = interval(start, end)
     # Explicit unavailable exceptions always veto the slot. Explicit available exceptions
     # can add hours outside the normal recurring schedule.
@@ -1491,7 +1492,7 @@ def owner_task_history(task_id: str, user: User = Depends(current_user), db: Ses
 
 # v0.2.7 — Gmail-to-task integration. Explicit consent; no unattended inbox imports.
 # A Google Cloud OAuth web client and secure token encryption key are required.
-GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"
 GMAIL_ACCOUNT = os.environ.get("GOOGLE_ALLOWED_EMAIL", "noah@palehorsebarbell.com").lower()
 
 def gmail_owner(user: User):
@@ -1909,3 +1910,152 @@ def extend_gym_event(event_id:str,user:User=Depends(current_user),db:Session=Dep
     gym_log(db,ev,user,"extended",f"Added {len(slots)} occurrences")
     db.commit()
     return {"added":len(slots)}
+
+
+# -- v0.3.2 trainer invitation lifecycle; loaded after the existing app routes --
+import hashlib as _hashlib
+import base64 as _base64
+from email.message import EmailMessage as _EmailMessage
+from sqlalchemy import func as _func
+
+class TrainerInvitation(Base):
+    __tablename__ = 'crm_trainer_invitations'
+    id = Column(String, primary_key=True, default=lambda: str(uuid4()))
+    trainer_id = Column(String, ForeignKey('users.id'), nullable=False, index=True)
+    token_hash = Column(String(64), unique=True, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_by_id = Column(String, ForeignKey('users.id'), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+class TrainerLifecycleEvent(Base):
+    __tablename__ = 'crm_trainer_lifecycle_events'
+    id = Column(String, primary_key=True, default=lambda: str(uuid4()))
+    trainer_id = Column(String, ForeignKey('users.id'), nullable=False)
+    actor_id = Column(String, ForeignKey('users.id'), nullable=True)
+    action = Column(String(32), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+class TrainerInviteIn(BaseModel):
+    name: str = Field(min_length=2, max_length=150)
+    email: str = Field(min_length=3, max_length=255)
+
+class TrainerTokenIn(BaseModel):
+    token: str = Field(min_length=30, max_length=256)
+
+class TrainerAcceptIn(BaseModel):
+    token: str = Field(min_length=30, max_length=256)
+    password: str = Field(min_length=12, max_length=256)
+
+class TrainerStatusIn(BaseModel):
+    status: Literal['active', 'deactivated']
+
+def _trainer_status(u):
+    return {'id':u.id,'name':u.name,'email':u.email,'status':u.account_status}
+
+def _invite_digest(token):
+    return _hashlib.sha256(token.encode()).hexdigest()
+
+def _send_trainer_invite_email(db, actor, target, url):
+    # Must obtain gmail.send permission through OAuth re-consent. No fallback to a misleading "sent" result.
+    # Only the designated mailbox can send invitations; administrators may copy a one-time link instead.
+    if actor.email.lower() != GMAIL_ACCOUNT:
+        return False, 'Only the designated Gmail owner can send email; copy the invitation link.'
+    try:
+        access = gmail_access_token(db, actor)
+        msg = _EmailMessage()
+        msg['From'] = GMAIL_ACCOUNT
+        msg['To'] = target.email
+        msg['Subject'] = 'Your Pale Horse CRM invitation'
+        msg.set_content('Hello '+target.name+',\n\nYou are invited to Pale Horse CRM. Set your password using this private link within 72 hours:\n\n'+url+'\n\nIf you were not expecting this invitation, ignore the message.\n')
+        raw = _base64.urlsafe_b64encode(msg.as_bytes()).decode()
+        response = httpx.post('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
+            headers={'Authorization':'Bearer '+access},json={'raw':raw},timeout=20)
+        if response.status_code == 403:
+            return False, 'Gmail send permission missing. Reconnect Noah\'s Gmail to authorize sending.'
+        response.raise_for_status()
+        return True, ''
+    except (httpx.HTTPError, HTTPException, ValueError) as exc:
+        return False, 'Email could not be sent. Copy the invitation link or reconnect Gmail.'
+
+def _issue_invitation(db, trainer, actor):
+    now = datetime.now(timezone.utc)
+    for old in db.scalars(select(TrainerInvitation).where(TrainerInvitation.trainer_id==trainer.id,TrainerInvitation.used_at.is_(None),TrainerInvitation.revoked_at.is_(None))):
+        old.revoked_at = now
+    raw = secrets.token_urlsafe(32)
+    invite = TrainerInvitation(trainer_id=trainer.id,token_hash=_invite_digest(raw),created_by_id=actor.id,expires_at=now+timedelta(hours=72))
+    db.add(invite)
+    db.add(TrainerLifecycleEvent(trainer_id=trainer.id,actor_id=actor.id,action='invited'))
+    db.commit()
+    base = os.environ.get('FRONTEND_ORIGIN','').rstrip('/')
+    if not base.startswith('https://') and os.environ.get('COOKIE_SECURE','false').lower()=='true':
+        raise HTTPException(503,'HTTPS frontend origin required')
+    return base+'/?invite='+urllib.parse.quote(raw)
+
+@app.get('/api/trainer-management')
+def trainer_management_list(user:User=Depends(current_user),db:Session=Depends(db_session)):
+    owner_only(user)
+    return [_trainer_status(u) for u in db.scalars(select(User).where(User.role=='trainer').order_by(User.name)).all()]
+
+@app.post('/api/trainer-management/invite',status_code=201)
+def trainer_management_invite(payload:TrainerInviteIn,user:User=Depends(current_user),db:Session=Depends(db_session)):
+    owner_only(user)
+    email = payload.email.strip().lower()
+    if not email or '@' not in email or '\n' in email or '\r' in email:
+        raise HTTPException(422,'Enter a valid email')
+    if db.scalar(select(User.id).where(User.email==email)):
+        raise HTTPException(409,'An account with this email already exists')
+    trainer = User(name=payload.name.strip(),email=email,role='trainer',password_hash=passwords.hash(secrets.token_urlsafe(40)),account_status='invited')
+    db.add(trainer);db.flush()
+    url = _issue_invitation(db,trainer,user)
+    sent, detail = _send_trainer_invite_email(db,user,trainer,url)
+    return {**_trainer_status(trainer),'email_sent':sent,'email_message':detail,'invitation_url':url}
+
+@app.post('/api/trainer-management/{trainer_id}/resend')
+def trainer_management_resend(trainer_id:str,user:User=Depends(current_user),db:Session=Depends(db_session)):
+    owner_only(user)
+    trainer=db.get(User,trainer_id)
+    if not trainer or trainer.role!='trainer' or trainer.account_status!='invited':
+        raise HTTPException(409,'Only invited trainers may receive invitation links')
+    url=_issue_invitation(db,trainer,user)
+    sent,detail=_send_trainer_invite_email(db,user,trainer,url)
+    return {'email_sent':sent,'email_message':detail,'invitation_url':url}
+
+@app.post('/api/trainer-management/{trainer_id}/status')
+def trainer_management_status(trainer_id:str,payload:TrainerStatusIn,user:User=Depends(current_user),db:Session=Depends(db_session)):
+    owner_only(user)
+    trainer=db.get(User,trainer_id)
+    if not trainer or trainer.role!='trainer':raise HTTPException(404,'Trainer not found')
+    if trainer.account_status=='invited':raise HTTPException(409,'Invited trainers must activate their invitation first')
+    if trainer.account_status != payload.status:
+        trainer.account_status=payload.status
+        db.add(TrainerLifecycleEvent(trainer_id=trainer.id,actor_id=user.id,action=payload.status))
+        db.commit()
+    return _trainer_status(trainer)
+
+@app.post('/api/trainer-invite/check')
+def trainer_invitation_check(payload:TrainerTokenIn,db:Session=Depends(db_session)):
+    token_hash=_invite_digest(payload.token)
+    invitation=db.scalar(select(TrainerInvitation).where(TrainerInvitation.token_hash==token_hash))
+    if not invitation or invitation.used_at or invitation.revoked_at or (invitation.expires_at if invitation.expires_at.tzinfo else invitation.expires_at.replace(tzinfo=timezone.utc)) <= datetime.now(timezone.utc):
+        raise HTTPException(410,'Invitation expired or already used')
+    trainer=db.get(User,invitation.trainer_id)
+    if not trainer or trainer.account_status != 'invited': raise HTTPException(410,'Invitation unavailable')
+    return {'name':trainer.name,'email':trainer.email}
+
+@app.post('/api/trainer-invite/accept')
+def trainer_invitation_accept(payload:TrainerAcceptIn,db:Session=Depends(db_session)):
+    # Lock token row so concurrent redemptions cannot both succeed.
+    invitation=db.scalar(select(TrainerInvitation).where(TrainerInvitation.token_hash==_invite_digest(payload.token)).with_for_update())
+    now=datetime.now(timezone.utc)
+    if not invitation or invitation.used_at or invitation.revoked_at or (invitation.expires_at if invitation.expires_at.tzinfo else invitation.expires_at.replace(tzinfo=timezone.utc))<=now:
+        raise HTTPException(410,'Invitation expired or already used')
+    trainer=db.get(User,invitation.trainer_id)
+    if not trainer or trainer.account_status!='invited':raise HTTPException(410,'Invitation unavailable')
+    trainer.password_hash=passwords.hash(payload.password)
+    trainer.account_status='active'
+    invitation.used_at=now
+    db.add(TrainerLifecycleEvent(trainer_id=trainer.id,actor_id=trainer.id,action='activated'))
+    db.commit()
+    return {'ok':True}

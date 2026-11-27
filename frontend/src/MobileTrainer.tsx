@@ -1,4 +1,4 @@
-﻿import React,{useEffect,useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import {CalendarDays,House,Users,Menu,ArrowLeft,LogOut,Clock3,ChevronRight,RefreshCw,CalendarPlus} from 'lucide-react';
 import Calendar from './Calendar';
 import Sessions from './Sessions';
@@ -45,7 +45,7 @@ export default function MobileTrainer({me,leads,logout,openFull}:{me:Trainer,lea
 </>}
    {tab==='classes'&&<><button className="mt-back" onClick={()=>go('more')}><ArrowLeft size={17}/> Back</button><Classes me={me} leads={leads}/></>}
    {tab==='imports'&&<><button className="mt-back" onClick={()=>go('clients')}><ArrowLeft size={17}/> Back</button><Imports me={me} trainers={[]}/></>}
-   {tab==='more'&&<><p className="mt-muted">Everything else, when you need it.</p><button className="mt-action" onClick={()=>go('sessions')}><CalendarDays size={20}/> Client Sessions <ChevronRight size={18}/></button><button className="mt-action" onClick={()=>go('hours')}><Clock3 size={20}/> Availability & Assignments <ChevronRight size={18}/></button><button className="mt-action" onClick={()=>go('classes')}><Users size={20}/> Classes & Blocks <ChevronRight size={18}/></button><button className="mt-action" onClick={()=>go('imports')}><Users size={20}/> Client Imports <ChevronRight size={18}/></button><button className="mt-action" onClick={openFull}>Open full CRM <ChevronRight size={18}/></button><button className="mt-action" onClick={logout}><LogOut size={20}/> Sign out <ChevronRight size={18}/></button></>}
+   {tab==='more'&&<><p className="mt-muted">Everything else, when you need it.</p><button className="mt-action" onClick={()=>go('sessions')}><CalendarDays size={20}/> Client Sessions <ChevronRight size={18}/></button><button className="mt-action" onClick={()=>go('hours')}><Clock3 size={20}/> Vacation / Availability <ChevronRight size={18}/></button><button className="mt-action" onClick={()=>go('classes')}><Users size={20}/> Classes & Blocks <ChevronRight size={18}/></button><button className="mt-action" onClick={()=>go('imports')}><Users size={20}/> Client Imports <ChevronRight size={18}/></button><button className="mt-action" onClick={openFull}>Open full CRM <ChevronRight size={18}/></button><button className="mt-action" onClick={logout}><LogOut size={20}/> Sign out <ChevronRight size={18}/></button></>}
   </main>
   <nav className="mt-nav" aria-label="Trainer mobile navigation">{([{id:'today',label:'Today',Icon:House},{id:'calendar',label:'Calendar',Icon:CalendarDays},{id:'clients',label:'Clients',Icon:Users},{id:'more',label:'More',Icon:Menu}] as const).map(x=><button key={x.id} className={tab===x.id||(['sessions','hours','classes','imports'].includes(tab)&&x.id==='more')?'active':''} onClick={()=>go(x.id)} aria-current={tab===x.id?'page':undefined}><x.Icon size={21}/><span>{x.label}</span></button>)}</nav>
  </div>

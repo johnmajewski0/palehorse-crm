@@ -186,3 +186,6 @@
     padding-bottom: 10px;
   }
 }
+/* v0.3.2 Owner trainer invitation management */
+.tm-card{padding:22px}.tm-card h2{display:flex;align-items:center;gap:8px}.tm-card form{display:flex;align-items:end;flex-wrap:wrap;gap:12px;margin:16px 0}.tm-card form label{display:flex;flex-direction:column;gap:5px;flex:1 1 200px;font-size:12px;color:#aaa}.tm-card input{width:100%;font-size:16px}.tm-invite-link{padding:12px;border:1px solid #555;overflow-wrap:anywhere}.tm-invite-link label{display:block}.tm-invite-link input{width:100%;min-width:0}.tm-person{padding:14px 0;border-top:1px solid #343434;display:flex;justify-content:space-between;gap:12px;align-items:center}.tm-person>div:first-child{min-width:0;display:flex;flex-direction:column;gap:5px}.tm-person strong,.tm-person small{overflow-wrap:anywhere}.tm-person small{color:#aaa}.tm-state{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}.tm-active{color:#9bddbd}.tm-invited{color:#eac087}.tm-deactivated{color:#aaa}.tm-actions{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:700px){.tm-card{padding:14px}.tm-person{align-items:flex-start;flex-direction:column}.tm-card form{display:grid;grid-template-columns:1fr}.tm-actions{width:100%}.tm-actions button{min-height:44px}}
