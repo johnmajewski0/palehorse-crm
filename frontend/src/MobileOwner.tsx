@@ -1,4 +1,4 @@
-﻿import React, {useEffect, useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {ClipboardList, CheckCircle2, Plus, Phone, Mail, RefreshCw, House, Menu, LogOut, Monitor, UserPlus, RotateCcw, ChevronRight} from 'lucide-react';
 import OwnerOperations from './OwnerOperations';
 
@@ -33,13 +33,13 @@ export default function MobileOwner({me,logout,openFull,newProspect}:{me:Owner;l
   setShowAdd(false);setTitle('');setDue('');setContactName('');setPhone('');setEmail('');
  })}
  const taskItem=(t:Task)=><article className="mo-task" key={t.id}>
-  <div className="mo-task-text"><strong>{t.title}</strong><small>{businessLabel(t.business)}{t.due_at?' Â· '+formatDue(t.due_at):' Â· No due date'}</small>
+  <div className="mo-task-text"><strong>{t.title}</strong><small>{businessLabel(t.business)}{t.due_at?' · '+formatDue(t.due_at):' · No due date'}</small>
   {t.contact_name&&<span>{t.contact_name}</span>}
   <div className="mo-contact">{t.contact_phone&&<a href={'tel:'+t.contact_phone}><Phone size={15}/> Call</a>}{t.contact_email&&<a href={'mailto:'+t.contact_email}><Mail size={15}/> Email</a>}</div></div>
   <button className="mo-complete" disabled={busy} aria-label={'Complete '+t.title} onClick={()=>action(()=>api('/owner/tasks/'+t.id+'/status','POST',{status:'done'}))}><CheckCircle2 size={21}/><span>Done</span></button>
  </article>;
  return <div className="mobile-owner">
-  <header className="mo-header"><img src="/palehorse-logo.png" alt="Pale Horse"/><div><small>PALE HORSE Â· PRIVATE OWNER</small><strong>{view==='today'?'Owner Today':view==='tasks'?'Owner Operations':'More'}</strong></div><button type="button" className="mo-refresh" aria-label="Refresh tasks" onClick={()=>setRefreshKey(v=>v+1)}><RefreshCw size={21}/></button></header>
+  <header className="mo-header"><img src="/palehorse-logo.png" alt="Pale Horse"/><div><small>PALE HORSE | PRIVATE OWNER</small><strong>{view==='today'?'Owner Today':view==='tasks'?'Owner Operations':'More'}</strong></div><button type="button" className="mo-refresh" aria-label="Refresh tasks" onClick={()=>setRefreshKey(v=>v+1)}><RefreshCw size={21}/></button></header>
   <main className="mo-main">
    {view==='today'&&<>
     <p className="mo-eyebrow">{new Intl.DateTimeFormat('en-US',{timeZone:TIME_ZONE,weekday:'long',month:'long',day:'numeric'}).format(new Date())}</p>
@@ -56,7 +56,7 @@ export default function MobileOwner({me,logout,openFull,newProspect}:{me:Owner;l
       <label>Due date (optional)<input type="datetime-local" value={due} onChange={e=>setDue(e.target.value)}/></label>
       <button className="mo-primary" disabled={busy||title.trim().length<2}>Save Task</button><button type="button" className="mo-secondary" onClick={()=>setShowAdd(false)}>Cancel</button>
     </form>}
-    <h2>Due Today & Overdue</h2>{loading?<p className="mo-muted">Loading tasksâ€¦</p>:dueTasks.length?dueTasks.map(taskItem):<p className="mo-empty">Nothing due. You're caught up!</p>}
+    <h2>Due Today & Overdue</h2>{loading?<p className="mo-muted">Loading tasks…</p>:dueTasks.length?dueTasks.map(taskItem):<p className="mo-empty">Nothing due. You're caught up!</p>}
     <button className="mo-link" onClick={()=>switchView('tasks')}>All Owner Operations <ChevronRight size={18}/></button>
     {upcoming.length>0&&<p className="mo-muted">{upcoming.length} other open task{upcoming.length===1?'':'s'} in your list</p>}
    </>}

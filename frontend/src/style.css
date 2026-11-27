@@ -84,3 +84,46 @@
 /* Reuse full Owner Operations functions in the Tasks tab, with mobile wrapping. */
 .mobile-owner .owner-ops{padding:0!important;max-width:100%;min-width:0}.mobile-owner .owner-ops header{display:block;padding:0;border:0}.mobile-owner .owner-ops header h1{font-size:25px}.mobile-owner .owner-ops header button{margin-top:12px}.mobile-owner .owner-ops .panel{max-width:100%;min-width:0;padding:12px;margin-bottom:12px}.mobile-owner .owner-ops .ops-item{display:flex;flex-wrap:wrap;gap:8px}.mobile-owner .owner-ops .ops-item-main{min-width:0;flex:1 1 180px;overflow-wrap:anywhere}.mobile-owner .owner-ops input,.mobile-owner .owner-ops select,.mobile-owner .owner-ops textarea{max-width:100%;min-width:0;box-sizing:border-box;font-size:16px}.mobile-owner .owner-ops .ops-form-grid{display:grid;grid-template-columns:1fr;gap:12px}.mobile-owner .owner-ops button{min-height:44px}.mobile-owner .owner-ops .ops-filter{display:flex;flex-wrap:wrap}
 @media(min-width:701px){.mobile-owner{display:none}}
+
+/* Pale Horse v0.3.1 portrait owner refinement */
+@media (max-width: 700px) {
+  html, body, #root { max-width: 100%; }
+  .mobile-owner { width: 100%; max-width: 100%; overflow-x: clip; }
+  .mobile-owner *, .mobile-owner *::before, .mobile-owner *::after { box-sizing: border-box; }
+  .mobile-owner .mo-header { width: 100%; padding: 10px 12px; gap: 9px; }
+  .mobile-owner .mo-header img { flex: 0 0 38px; width: 38px; height: 38px; }
+  .mobile-owner .mo-header small { font-size: 9px; letter-spacing: .07em; overflow-wrap: anywhere; }
+  .mobile-owner .mo-header strong { font-size: 18px; line-height: 1.2; }
+  .mobile-owner .mo-main { width: 100%; min-width: 0; max-width: 100%; padding: 16px 12px calc(100px + env(safe-area-inset-bottom)); }
+  .mobile-owner .mo-main h1 { font-size: clamp(25px, 7.2vw, 32px); overflow-wrap: anywhere; }
+  .mobile-owner .mo-actions { grid-template-columns: minmax(0, 1fr); }
+  .mobile-owner .mo-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .mobile-owner .mo-stats > div { min-width: 0; padding: 12px; }
+  .mobile-owner .mo-task { min-width: 0; padding: 12px; align-items: flex-start; }
+  .mobile-owner .mo-task-text { min-width: 0; overflow-wrap: anywhere; }
+  .mobile-owner .mo-complete { flex: 0 0 62px; }
+  .mobile-owner .mo-nav { width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+  .mobile-owner .mo-nav button { min-width: 0; padding: 8px 2px; white-space: normal; }
+  .mobile-owner .owner-ops, .mobile-owner .owner-ops * { min-width: 0; }
+  .mobile-owner .owner-ops .panel, .mobile-owner .owner-ops .ops-form, .mobile-owner .owner-ops .ops-list { width: 100%; padding: 12px; }
+  .mobile-owner .owner-ops header { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+  .mobile-owner .owner-ops header button { margin: 0; align-self: stretch; }
+  .mobile-owner .owner-ops .ops-filter { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .mobile-owner .owner-ops .ops-filter label { display: flex; flex-wrap: wrap; }
+  .mobile-owner .owner-ops .ops-filter select { min-width: 0; max-width: 100%; width: 100%; }
+  .mobile-owner .owner-ops .ops-form form, .mobile-owner .owner-ops .ops-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .mobile-owner .owner-ops .ops-item { align-items: flex-start; flex-direction: column; width: 100%; }
+  .mobile-owner .owner-ops .ops-item-main { flex: 1 1 auto; width: 100%; }
+  .mobile-owner .owner-ops .ops-item > button.secondary { margin-left: 0; }
+  .mobile-owner .owner-ops .ops-item a, .mobile-owner .owner-ops .ops-item small { overflow-wrap: anywhere; }
+  .mobile-owner .owner-ops .panel-title { padding: 12px 0; flex-wrap: wrap; }
+  .mobile-owner .owner-ops .panel-title h2 { font-size: 22px; }
+  .mobile-owner .owner-ops .ops-form button { justify-self: stretch; white-space: normal; }
+  .mobile-owner .veil { padding: 8px; }
+  .mobile-owner .modal { width: 100%; padding: 16px; }
+}
+@media (max-width: 370px) {
+  .mobile-owner .mo-main { padding-left: 10px; padding-right: 10px; }
+  .mobile-owner .mo-nav button { font-size: 10px; }
+  .mobile-owner .mo-stats span { font-size: 11px; }
+}
