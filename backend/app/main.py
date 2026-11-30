@@ -679,7 +679,9 @@ def check_slot(trainer_id: str, starts_at: datetime, ends_at: datetime, lead_id:
     owner_only(user); require_trainer(db,trainer_id)
     if not db.get(Lead,lead_id): raise HTTPException(404,"Client not found")
     start,end=interval(starts_at,ends_at)
-    return {"available":available(db,trainer_id,start,end) and not conflicts(db,trainer_id,lead_id,start,end)}
+    from .integration_capacity import slot_status
+    status=slot_status(db,trainer_id,lead_id,start,end)
+    return {"available":status=="available","status":status}
 
 @app.get("/api/scheduling/assignments")
 def list_assignments(user: User=Depends(current_user), db: Session=Depends(db_session)):
@@ -2077,3 +2079,11 @@ def trainer_invitation_accept(payload:TrainerAcceptIn,db:Session=Depends(db_sess
     db.add(TrainerLifecycleEvent(trainer_id=trainer.id,actor_id=trainer.id,action='activated'))
     db.commit()
     return {'ok':True}
+
+
+@app.get("/api/scheduling/capacity/{trainer_id}")
+def trainer_capacity(trainer_id: str, starts_at: datetime, ends_at: datetime,
+                     user: User=Depends(current_user), db: Session=Depends(db_session)):
+    trainer_self_or_owner(user,trainer_id)
+    from .integration_capacity import capacity
+    return capacity(db,trainer_id,starts_at,ends_at)
