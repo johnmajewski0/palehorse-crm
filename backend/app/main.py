@@ -13,7 +13,7 @@ import jwt
 from fastapi import Depends, FastAPI, HTTPException, Response, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, Column, String, DateTime, ForeignKey, Text, Integer, Time, Boolean, select, text, or_
+from sqlalchemy import create_engine, Column, String, DateTime, Date, ForeignKey, Text, Integer, Time, Boolean, select, text, or_
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.exc import IntegrityError
 from pwdlib import PasswordHash
@@ -85,6 +85,9 @@ class AvailabilityRule(Base):
     start_time = Column(Time, nullable=False)
     end_time = Column(Time, nullable=False)
     timezone = Column(String(64), nullable=False, default="America/New_York")
+    interval_weeks = Column(Integer, nullable=False, default=1, server_default="1")
+    anchor_date = Column(Date, nullable=True)
+    until_date = Column(Date, nullable=True)
     active = Column(Boolean, nullable=False, default=True)
 
 class AvailabilityException(Base):
@@ -559,6 +562,20 @@ def require_trainer(db, tid):
         raise HTTPException(404, "Trainer not found")
     return trainer
 
+def rule_on_day(rule, day):
+    if rule.weekday != day.weekday():
+        return False
+    if rule.until_date and day > rule.until_date:
+        return False
+    if not rule.anchor_date:
+        return True  # Existing schedules remain weekly.
+    if day < rule.anchor_date:
+        return False
+    interval = rule.interval_weeks or 0
+    if interval == 0:
+        return day == rule.anchor_date
+    return (day - rule.anchor_date).days % (interval * 7) == 0
+
 def available(db, tid, start, end):
     trainer = db.get(User, tid)
     if not trainer or trainer.role != 'trainer' or trainer.account_status != 'active': return False
@@ -569,7 +586,6 @@ def available(db, tid, start, end):
         AvailabilityException.trainer_id == tid, AvailabilityException.active == True,
         AvailabilityException.starts_at < end, AvailabilityException.ends_at > start)).all()
     if any(x.kind == "unavailable" for x in exceptions): return False
-    if any(x.kind == "available" and utc(x.starts_at) <= start and utc(x.ends_at) >= end for x in exceptions): return True
     rules = db.scalars(select(AvailabilityRule).where(AvailabilityRule.trainer_id == tid, AvailabilityRule.active == True)).all()
     # Test every local day crossed by the requested interval, including DST boundaries.
     local_start, local_end = start.astimezone(LOCAL_TZ), end.astimezone(LOCAL_TZ)
@@ -579,10 +595,21 @@ def available(db, tid, start, end):
         day_end = datetime.combine(day + timedelta(days=1), time.min, LOCAL_TZ).astimezone(timezone.utc)
         piece_start, piece_end = max(start, day_start), min(end, day_end)
         if piece_start < piece_end:
-            matching = [r for r in rules if r.weekday == day.weekday() and
-                        datetime.combine(day, r.start_time, LOCAL_TZ).astimezone(timezone.utc) <= piece_start and
-                        datetime.combine(day, r.end_time, LOCAL_TZ).astimezone(timezone.utc) >= piece_end]
-            if not matching: return False
+            # A per-date replacement takes precedence over the weekly pattern.
+            overrides = [e for e in exceptions if e.kind == "override" and
+                         utc(e.starts_at) < day_end and utc(e.ends_at) > day_start]
+            if overrides:
+                if not any(utc(e.starts_at) <= piece_start and utc(e.ends_at) >= piece_end for e in overrides):
+                    return False
+            elif any(e.kind == "available" and utc(e.starts_at) <= piece_start and
+                     utc(e.ends_at) >= piece_end for e in exceptions):
+                pass
+            else:
+                matching = [r for r in rules if r.weekday == day.weekday() and
+                            rule_on_day(r, day) and
+                            datetime.combine(day, r.start_time, LOCAL_TZ).astimezone(timezone.utc) <= piece_start and
+                            datetime.combine(day, r.end_time, LOCAL_TZ).astimezone(timezone.utc) >= piece_end]
+                if not matching: return False
         day += timedelta(days=1)
     return True
 
@@ -624,11 +651,14 @@ class RuleIn(BaseModel):
     weekday: int = Field(ge=0, le=6)
     start_time: time
     end_time: time
+    interval_weeks: int = Field(default=1, ge=0, le=4)
+    anchor_date: date | None = None
+    until_date: date | None = None
 
 class ExceptionIn(BaseModel):
     starts_at: datetime
     ends_at: datetime
-    kind: Literal["available", "unavailable"]
+    kind: Literal["available", "unavailable", "override"]
     reason: str = Field(default="", max_length=255)
 
 class AssignmentIn(BaseModel):
@@ -650,13 +680,38 @@ def list_availability(trainer_id: str, user: User=Depends(current_user), db: Ses
     require_trainer(db, trainer_id)
     rules = db.scalars(select(AvailabilityRule).where(AvailabilityRule.trainer_id==trainer_id, AvailabilityRule.active==True).order_by(AvailabilityRule.weekday,AvailabilityRule.start_time)).all()
     exceptions = db.scalars(select(AvailabilityException).where(AvailabilityException.trainer_id==trainer_id, AvailabilityException.active==True).order_by(AvailabilityException.starts_at)).all()
-    return {"timezone":"America/New_York", "rules":[{"id":r.id,"weekday":r.weekday,"start_time":str(r.start_time),"end_time":str(r.end_time)} for r in rules],
+    return {"timezone":"America/New_York", "rules":[{"id":r.id,"weekday":r.weekday,"start_time":str(r.start_time),"end_time":str(r.end_time),
+            "interval_weeks":r.interval_weeks,"anchor_date":r.anchor_date.isoformat() if r.anchor_date else None,
+            "until_date":r.until_date.isoformat() if r.until_date else None} for r in rules],
             "exceptions":[{"id":e.id,"starts_at":iso(e.starts_at),"ends_at":iso(e.ends_at),"kind":e.kind,"reason":e.reason} for e in exceptions]}
+
+def validate_rule(payload: RuleIn):
+    if payload.start_time >= payload.end_time:
+        raise HTTPException(422, "End must follow start")
+    if payload.interval_weeks != 1 and payload.anchor_date is None:
+        raise HTTPException(422, "First occurrence required for nonweekly availability")
+    if payload.anchor_date is not None and payload.anchor_date.weekday() != payload.weekday:
+        raise HTTPException(422, "First occurrence must match the selected weekday")
+    if payload.until_date is not None and (payload.anchor_date is None or payload.until_date < payload.anchor_date):
+        raise HTTPException(422, "End date must follow first occurrence")
+
+@app.patch("/api/scheduling/availability/{trainer_id}/rules/{rule_id}")
+def edit_rule(trainer_id: str, rule_id: str, payload: RuleIn,
+              user: User=Depends(current_user), db: Session=Depends(db_session)):
+    trainer_self_or_owner(user, trainer_id); require_trainer(db, trainer_id)
+    rule=db.get(AvailabilityRule, rule_id)
+    if not rule or rule.trainer_id != trainer_id or not rule.active:
+        raise HTTPException(404, "Availability rule not found")
+    validate_rule(payload)
+    for key, value in payload.model_dump().items():
+        setattr(rule, key, value)
+    db.commit()
+    return {"id": rule.id, "ok": True}
 
 @app.post("/api/scheduling/availability/{trainer_id}/rules")
 def add_rule(trainer_id: str, payload: RuleIn, user: User=Depends(current_user), db: Session=Depends(db_session)):
     trainer_self_or_owner(user, trainer_id); require_trainer(db, trainer_id)
-    if payload.start_time >= payload.end_time: raise HTTPException(422,"End must follow start")
+    validate_rule(payload)
     r=AvailabilityRule(trainer_id=trainer_id, **payload.model_dump()); db.add(r); db.commit()
     return {"id":r.id}
 
@@ -664,6 +719,16 @@ def add_rule(trainer_id: str, payload: RuleIn, user: User=Depends(current_user),
 def add_exception(trainer_id: str, payload: ExceptionIn, user: User=Depends(current_user), db: Session=Depends(db_session)):
     trainer_self_or_owner(user, trainer_id); require_trainer(db, trainer_id)
     start,end=interval(payload.starts_at,payload.ends_at)
+    if payload.kind == "override":
+        a,b=start.astimezone(LOCAL_TZ),end.astimezone(LOCAL_TZ)
+        if a.date() != (b-timedelta(microseconds=1)).date():
+            raise HTTPException(422, "A date override must stay within one day")
+        existing=db.scalar(select(AvailabilityException.id).where(
+            AvailabilityException.trainer_id == trainer_id,
+            AvailabilityException.active == True, AvailabilityException.kind == "override",
+            AvailabilityException.starts_at < end, AvailabilityException.ends_at > start))
+        if existing:
+            raise HTTPException(409, "Remove the existing date override first")
     e=AvailabilityException(trainer_id=trainer_id,starts_at=start,ends_at=end,kind=payload.kind,reason=payload.reason)
     db.add(e); db.commit(); return {"id":e.id}
 
@@ -815,9 +880,9 @@ def build_calendar(db, trainer_id, start, end, include_details):
     base=[]
     day=start.astimezone(LOCAL_TZ).date()-timedelta(days=1)
     last=end.astimezone(LOCAL_TZ).date()+timedelta(days=1)
-    while day<=last:
+    while day <= last:
         for r in rules:
-            if r.weekday==day.weekday():
+            if rule_on_day(r, day):
                 a=datetime.combine(day,r.start_time,LOCAL_TZ).astimezone(timezone.utc)
                 b=datetime.combine(day,r.end_time,LOCAL_TZ).astimezone(timezone.utc)
                 if a<b: base.append((max(a,start),min(b,end)))
