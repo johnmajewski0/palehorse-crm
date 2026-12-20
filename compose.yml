@@ -25,6 +25,9 @@ services:
       GOOGLE_OAUTH_REDIRECT_URI: ${GOOGLE_OAUTH_REDIRECT_URI}
       GOOGLE_TOKEN_ENCRYPTION_KEY: ${GOOGLE_TOKEN_ENCRYPTION_KEY}
       COOKIE_SECURE: "false"
+      APOCALYPSE_WEB_ORIGIN: ${APOCALYPSE_WEB_ORIGIN:-http://localhost:5174}
+      INTEGRATION_SUPABASE_URL: ${INTEGRATION_SUPABASE_URL:-}
+      INTEGRATION_SUPABASE_PUBLISHABLE_KEY: ${INTEGRATION_SUPABASE_PUBLISHABLE_KEY:-}
     ports:
       - "127.0.0.1:8008:8000"
     depends_on:
@@ -32,6 +35,8 @@ services:
         condition: service_healthy
   frontend:
     build: ./frontend
+    environment:
+      VITE_APOCALYPSE_URL: ${APOCALYPSE_WEB_ORIGIN:-http://localhost:5174}
     ports:
       - "127.0.0.1:5173:5173"
     depends_on:
