@@ -347,7 +347,7 @@ with SessionLocal() as db:
     db.commit()
 
 app = FastAPI(title="Pale Horse CRM", docs_url=None, redoc_url=None)
-app.add_middleware(CORSMiddleware, allow_origins=[os.environ.get("FRONTEND_ORIGIN", "http://localhost:5173")], allow_credentials=True, allow_methods=["GET", "POST", "PATCH"], allow_headers=["Content-Type", "X-CSRF-Token"])
+app.add_middleware(CORSMiddleware, allow_origins=[os.environ.get("FRONTEND_ORIGIN", "http://localhost:5173")] + ([os.environ["APOCALYPSE_WEB_ORIGIN"]] if os.environ.get("APOCALYPSE_WEB_ORIGIN") else []), allow_credentials=True, allow_methods=["GET", "POST", "PATCH"], allow_headers=["Content-Type", "X-CSRF-Token", "Authorization"])
 
 def db_session():
     with SessionLocal() as db: yield db
@@ -2152,3 +2152,11 @@ def trainer_capacity(trainer_id: str, starts_at: datetime, ends_at: datetime,
     trainer_self_or_owner(user,trainer_id)
     from .integration_capacity import capacity
     return capacity(db,trainer_id,starts_at,ends_at)
+
+
+@app.get("/api/integration/apocalypse/schedule")
+def apocalypse_schedule(week_of: date, request: Request, response: Response, db: Session=Depends(db_session)):
+    from .integration_schedule import apocalypse_identity, linked_trainer, weekly_schedule
+    response.headers["Cache-Control"] = "no-store"
+    identity = apocalypse_identity(request.headers.get("Authorization", ""))
+    return weekly_schedule(db, linked_trainer(db, identity), week_of)
